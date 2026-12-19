@@ -1,0 +1,59 @@
+<!doctype html><html lang="th"><meta charset="UTF-8"><meta name="referrer" content="strict-origin"><title>Google Maps</title>
+<style>body,#map{margin:0;height:100vh}</style><div id="map"></div>
+<script>
+const send=message=>parent.postMessage(message,'*');
+window.gm_authFailure=()=>send('fail');
+let loading=false,map,m,traffic,transit,options={},pins=[],lines=[],overlays=[],bubble;
+function update(){
+  map.setMapTypeId(options.base||'roadmap');
+  traffic.setMap(options.traffic?map:null);
+  transit.setMap(options.transit?map:null);
+  for(const {item,kind} of overlays)item.setMap(options[kind]===false?null:map);
+}
+// The plan's own pins and road lines from the offline graph, drawn over Google's basemap.
+function render(fit){
+  for(const {item} of overlays)item.setMap(null);
+  overlays=[];bubble.close();
+  for(const {pts,color,road} of lines){
+    const path=pts.map(([lat,lng])=>({lat,lng}));
+    if(road)overlays.push({kind:'routes',item:new m.Polyline({path,strokeColor:'#fff',strokeWeight:8,strokeOpacity:.9})});
+    overlays.push({kind:'routes',item:new m.Polyline(road?{path,strokeColor:color,strokeWeight:5,strokeOpacity:.88}:
+      {path,strokeOpacity:0,icons:[{icon:{path:'M 0,-1 0,1',strokeColor:color,strokeOpacity:.88,scale:2.5},offset:'0',repeat:'11px'}]})});
+  }
+  const bounds=new m.LatLngBounds();
+  for(const {pt:[lat,lng],label,color,title,branch} of pins){
+    const position={lat,lng};bounds.extend(position);
+    const item=new m.Marker({position,title,label:{text:label,color:'white',fontSize:'11px',fontWeight:'700'},zIndex:branch?999:10,
+      icon:{path:m.SymbolPath.CIRCLE,fillColor:color,fillOpacity:1,scale:branch?13:11,strokeWeight:2,strokeColor:'white'}});
+    item.addListener('click',()=>{
+      const text=document.createElement('div');text.textContent=title+' · '+lat.toFixed(5)+', '+lng.toFixed(5);
+      bubble.setContent(text);bubble.open({map,anchor:item});
+    });
+    overlays.push({kind:branch?'depots':'jobs',item});
+  }
+  update();
+  if(fit&&!bounds.isEmpty())map.fitBounds(bounds,34);
+}
+onmessage=event=>{
+  if(event.source!==parent||!event.data)return;
+  const data=event.data;
+  if(data.layers)options=data.layers;
+  if(data.pins)pins=data.pins;
+  if(data.lines)lines=data.lines;
+  if(map){if(data.pins||data.lines)render(data.fit);else update();return}
+  if(loading||!data.key)return;
+  loading=true;
+  window.startMap=()=>{
+    try{
+      m=google.maps;
+      map=new m.Map(document.querySelector('#map'),{zoom:11,center:{lat:13.74185,lng:100.49964},streetViewControl:false,mapTypeControl:false,fullscreenControl:false});
+      traffic=new m.TrafficLayer({autoRefresh:true});transit=new m.TransitLayer();bubble=new m.InfoWindow();
+      render(true);m.event.addListenerOnce(map,'idle',()=>send('ready'));
+    }catch{send('fail')}
+  };
+  const el=document.createElement('script');
+  el.src='https://maps.googleapis.com/maps/api/js?loading=async&language=th&callback=startMap&key='+encodeURIComponent(data.key);
+  el.onerror=()=>send('fail');document.head.append(el);
+};
+send('load');
+</script></html>
